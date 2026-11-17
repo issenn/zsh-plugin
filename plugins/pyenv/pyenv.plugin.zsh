@@ -58,7 +58,8 @@ if [[ $FOUND_PYENV -ne 1 ]]; then
   if [[ $FOUND_PYENV -eq 1 ]]; then
     # Keep a custom PYENV_ROOT; pyenv itself lives in ${dir}
     export PYENV_ROOT="${PYENV_ROOT:=${dir}}"
-    export PATH="${dir}/bin:${PATH}"
+    # Prepend via $path so an existing entry is moved instead of duplicated
+    path=("${dir}/bin" "${(@)path:#${dir}/bin}")
     # Lets the shims warning below be skipped: ${PATH} was just fixed up here
     FOUND_PYENV_FALLBACK=1
 
