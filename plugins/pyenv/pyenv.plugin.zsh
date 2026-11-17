@@ -7,6 +7,7 @@ pyenv_config_warning() {
 
   local reason="$1"
   local pyenv_root="${PYENV_ROOT/#$HOME/\$HOME}"
+  # shellcheck disable=SC2296
   cat >&2 <<EOF
 Found pyenv, but it is badly configured ($reason). pyenv might not
 work correctly for non-interactive shells (for example, when run from a script).
@@ -23,8 +24,8 @@ For more information go to https://github.com/pyenv/pyenv/#installation.
 EOF
 }
 
-# This plugin loads pyenv into the current shell and provides prompt info via
-# the 'pyenv_prompt_info' function. Also loads pyenv-virtualenv if available.
+# This plugin loads pyenv into the current shell.
+# Also loads pyenv-virtualenv if available.
 
 # Look for pyenv in $PATH and verify that it's not a part of pyenv-win in WSL
 if ! command -v pyenv &>/dev/null; then
@@ -55,10 +56,11 @@ if [[ $FOUND_PYENV -ne 1 ]]; then
 
   # If we found pyenv, load it but show a caveat about non-interactive shells
   if [[ $FOUND_PYENV -eq 1 ]]; then
-    # Configuring in .zshrc only makes pyenv available for interactive shells
-    export PYENV_ROOT="$dir"
-    export PATH="$PYENV_ROOT/bin:$PATH"
-    eval "$(pyenv init --path)"
+    # Keep a custom PYENV_ROOT; pyenv itself lives in ${dir}
+    export PYENV_ROOT="${PYENV_ROOT:=${dir}}"
+    export PATH="${dir}/bin:${PATH}"
+    # Lets the shims warning below be skipped: ${PATH} was just fixed up here
+    FOUND_PYENV_FALLBACK=1
 
     # Show warning due to bad pyenv configuration
     pyenv_config_warning 'pyenv command not found in $PATH'
@@ -72,37 +74,31 @@ if [[ $FOUND_PYENV -eq 1 ]]; then
     export PYENV_ROOT="$(pyenv root)"
   fi
 
-  # Add pyenv shims to $PATH if not already added
-  if [[ -z "${path[(Re)$(pyenv root)/shims]}" ]]; then
-    eval "$(pyenv init --path)"
+  # Warn only; `pyenv init -` below adds the shims. Skipping `pyenv init --path`
+  # avoids its built-in `pyenv rehash` on every startup.
+  # shellcheck disable=SC2299  # nested expansions are valid in zsh
+  if [[ -z "${FOUND_PYENV_FALLBACK}" && -z "${path[(Re)${${PYENV_ROOT:-${HOME}/.pyenv}%/}/shims]}" ]]; then
     pyenv_config_warning 'missing pyenv shims in $PATH'
   fi
 
   # Load pyenv
   eval "$(pyenv init - --no-rehash zsh)"
 
-  # If pyenv-virtualenv exists, load it
-  if [[ "$ZSH_PYENV_VIRTUALENV" != false && "$(pyenv commands)" =~ "virtualenv-init" ]]; then
-    eval "$(pyenv virtualenv-init - zsh)"
+  # If pyenv-virtualenv exists, load it, probing the dispatcher's search
+  # locations instead of forking `pyenv commands`.
+  if [[ "${ZSH_PYENV_VIRTUALENV}" != false ]]; then
+    # shellcheck disable=SC2206,SC1036,SC2168  # zsh syntax
+    local -a _pyenv_vh_init=(
+      ${commands[pyenv-virtualenv-init]:-}
+      ${PYENV_ROOT:-${HOME}/.pyenv}/plugins/*/bin/pyenv-virtualenv-init(N)
+      ${commands[pyenv]:A:h:h}/plugins/*/bin/pyenv-virtualenv-init(N)
+    )
+    if (( ${#_pyenv_vh_init} )); then
+      eval "$(pyenv virtualenv-init - zsh)"
+    fi
+    unset _pyenv_vh_init
   fi
-
-  function pyenv_prompt_info() {
-    local version="$(pyenv version-name)"
-    if [[ "$ZSH_THEME_PYENV_NO_SYSTEM" == "true" ]] && [[ "${version}" == "system" ]]; then
-      return
-    fi
-    echo "${ZSH_THEME_PYENV_PREFIX=}${version:gs/%/%%}${ZSH_THEME_PYENV_SUFFIX=}"
-  }
-else
-  # Fall back to system python
-  function pyenv_prompt_info() {
-    if [[ "$ZSH_THEME_PYENV_NO_SYSTEM" == "true" ]]; then
-      return
-    fi
-    local version="$(python3 -V 2>&1 | cut -d' ' -f2)"
-    echo "${ZSH_THEME_PYENV_PREFIX=}system: ${version:gs/%/%%}${ZSH_THEME_PYENV_SUFFIX=}"
-  }
 fi
 
-unset FOUND_PYENV pyenvdirs dir
+unset FOUND_PYENV FOUND_PYENV_FALLBACK pyenvdirs dir
 unfunction pyenv_config_warning
