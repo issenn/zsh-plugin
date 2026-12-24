@@ -45,11 +45,12 @@
 
     # If we found plenv, load it
     if [[ ${FOUND_PLENV} -eq 1 ]]; then
-      # Standard locations are PLENV_ROOT candidates. A Homebrew prefix only
-      # holds the binary: adopt it only when versions or shims are already
-      # there, or `plenv init` would create them inside the Cellar
+      # Standard locations are PLENV_ROOT candidates. A Homebrew keg (marked by
+      # .brew) only holds the binary: adopt it only when it is not a keg and
+      # versions or shims are already there, or `plenv init` would create them
+      # inside the Cellar
       # shellcheck disable=SC2299  # nested expansions are valid in zsh
-      if (( ${_plenv_dirs[(Ie)${_plenv_dir}]} )) || [[ -d "${_plenv_dir}/versions" || -d "${_plenv_dir}/shims" ]]; then
+      if (( ${_plenv_dirs[(Ie)${_plenv_dir}]} )) || [[ ! -e "${_plenv_dir}/.brew" && ( -d "${_plenv_dir}/versions" || -d "${_plenv_dir}/shims" ) ]]; then
         export PLENV_ROOT="${PLENV_ROOT:=${_plenv_dir}}"
       fi
       # Prepend via ${path} so an existing entry is moved instead of duplicated
@@ -60,10 +61,11 @@
   if [[ ${FOUND_PLENV} -eq 1 ]]; then
     if [[ -z "${PLENV_ROOT}" ]]; then
       # plenv does not infer its root from the binary's location: adopt the
-      # directory around a plenv on PATH when it holds versions or shims
+      # directory around a plenv on PATH when it is not a Homebrew keg and
+      # holds versions or shims
       _plenv_dir=${commands[plenv]:-}
       [[ -n ${_plenv_dir} ]] && _plenv_dir=${_plenv_dir:A:h:h}
-      if [[ -n ${_plenv_dir} && ( -d "${_plenv_dir}/versions" || -d "${_plenv_dir}/shims" ) ]]; then
+      if [[ -n ${_plenv_dir} && ! -e "${_plenv_dir}/.brew" && ( -d "${_plenv_dir}/versions" || -d "${_plenv_dir}/shims" ) ]]; then
         export PLENV_ROOT="${_plenv_dir}"
       else
         # Export for child processes; plenv itself defaults to ~/.plenv
